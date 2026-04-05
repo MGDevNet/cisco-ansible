@@ -1,0 +1,76 @@
+---
+# =============================================================
+#  Host vars — sw-2960l-01  (SW2960  |  10.0.50.3)
+#  Catalyst 2960L — Distribution / STP root for VLAN 11 & 50
+# =============================================================
+
+# ── Management SVI ────────────────────────────────────────────
+mgmt_ip:   "10.0.50.3"
+mgmt_mask: "255.255.255.0"
+
+# ── Loopback ─────────────────────────────────────────────────
+loopback_ip:   "2.2.2.2"
+loopback_mask: "255.255.255.255"
+
+# ── Spanning Tree — this switch is STP root ──────────────────
+stp_priorities:
+  - vlan_range: "11"
+    priority: 24576              # Root for VLAN 11
+  - vlan_range: "50"
+    priority: 28672              # Secondary root for VLAN 50
+
+# ── Port-Channel (PAgP uplink — 4 members) ───────────────────
+port_channels:
+  - id: 1
+    description: "Uplink PAgP to SW2960CX"
+    members:
+      - GigabitEthernet0/1
+      - GigabitEthernet0/2
+      - GigabitEthernet0/9
+      - GigabitEthernet0/10
+    mode: desirable
+    switchport_mode: trunk
+    allowed_vlans: "11,50"
+    native_vlan: 1000
+
+# ── Trunk ports (non-port-channel) ───────────────────────────
+switch_trunk_ports:
+  - name: GigabitEthernet0/7
+    description: "Spare trunk"
+    allowed_vlans: "11,50"
+    native_vlan: 1000
+
+# ── Access ports ─────────────────────────────────────────────
+switch_access_ports:
+  - name: GigabitEthernet0/3
+    description: "Access port"
+    access_vlan: 11
+    portfast: true
+    bpduguard: true
+
+  - name: GigabitEthernet0/4
+    description: "Access port"
+    access_vlan: 11
+    portfast: false
+    bpduguard: false
+
+# ── Unused ports (shut down) ─────────────────────────────────
+unused_ports:
+  - GigabitEthernet0/5
+  - GigabitEthernet0/6
+
+# ── Legacy cleanup ───────────────────────────────────────────
+# Gi0/8 was used as a routed uplink to the home router before
+# the 1921 was deployed. It is now decommissioned: converted
+# back to a switchport, dropped into VLAN 1000, and shut down.
+legacy_routed_ports:
+  - name: GigabitEthernet0/8
+    description: "DECOM — was WAN uplink pre-1921"
+
+# ── SNMP ─────────────────────────────────────────────────────
+snmp_host:     "10.0.11.52"
+snmp_location: "SW2960-homelab"
+
+# ── Security: items removed by hardening playbook ────────────
+remove_snmp_rw_community: true
+insecure_users: []

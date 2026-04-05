@@ -1,0 +1,4 @@
+backups/
+ansible.log
+*.retry
+group_vars/all/vault.yml

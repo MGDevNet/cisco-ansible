@@ -1,0 +1,34 @@
+---
+# =============================================================
+#  Master site playbook — runs ALL playbooks in order
+#  Usage:  ansible-playbook playbooks/00_site.yml
+#          ansible-playbook playbooks/00_site.yml --tags backup
+#          ansible-playbook playbooks/00_site.yml --tags vlans,interfaces
+#          ansible-playbook playbooks/00_site.yml --check   (dry run)
+# =============================================================
+- import_playbook: 01_backup_configs.yml
+  tags: [backup, always]
+
+- import_playbook: 02_gather_facts.yml
+  tags: [facts]
+
+- import_playbook: 03_configure_vlans.yml
+  tags: [vlans, switches]
+
+- import_playbook: 04_configure_interfaces.yml
+  tags: [interfaces, switches]
+
+- import_playbook: 05_configure_router.yml
+  tags: [router]
+
+- import_playbook: 06_harden_devices.yml
+  tags: [harden, security]
+
+- import_playbook: 08_configure_mgmt_svi.yml
+  tags: [svi, mgmt, switches]
+
+- import_playbook: 09_check_connectivity.yml
+  tags: [check, health]
+
+- import_playbook: 10_cleanup_legacy.yml
+  tags: [cleanup, legacy]

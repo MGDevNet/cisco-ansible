@@ -1,0 +1,40 @@
+---
+# =============================================================
+#  Playbook: Backup all device configs
+#  Usage:  ansible-playbook playbooks/01_backup_configs.yml
+# =============================================================
+- name: Backup running configurations
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Ensure backup directory exists
+      file:
+        path: "{{ backup_dir }}/{{ inventory_hostname }}"
+        state: directory
+        mode: "0750"
+      delegate_to: localhost
+
+    - name: Fetch running configuration
+      cisco.ios.ios_command:
+        commands: show running-config
+      register: running_config
+
+    - name: Save config to timestamped file
+      copy:
+        content: "{{ running_config.stdout[0] }}"
+        dest: "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ ansible_date_time.date }}_{{ ansible_date_time.time | replace(':','-') }}.cfg"
+      delegate_to: localhost
+
+    - name: Symlink latest backup
+      file:
+        src:  "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ ansible_date_time.date }}_{{ ansible_date_time.time | replace(':','-') }}.cfg"
+        dest: "{{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
+        state: link
+        force: true
+      delegate_to: localhost
+
+  post_tasks:
+    - name: Backup summary
+      debug:
+        msg: "✅ {{ inventory_hostname }} backed up → {{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"

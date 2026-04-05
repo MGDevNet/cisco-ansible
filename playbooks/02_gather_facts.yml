@@ -1,0 +1,29 @@
+---
+# =============================================================
+#  Playbook: Gather and display device facts
+#  Usage:  ansible-playbook playbooks/02_gather_facts.yml
+#          ansible-playbook playbooks/02_gather_facts.yml --limit routers
+# =============================================================
+- name: Gather device facts
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Collect IOS facts
+      cisco.ios.ios_facts:
+        gather_subset:
+          - hardware
+          - interfaces
+          - config
+
+    - name: Display device summary
+      debug:
+        msg:
+          - "Host       : {{ inventory_hostname }}"
+          - "Hostname   : {{ ansible_net_hostname }}"
+          - "Model      : {{ ansible_net_model }}"
+          - "IOS Version: {{ ansible_net_version }}"
+          - "Serial     : {{ ansible_net_serialnum }}"
+          - "Uptime     : {{ ansible_net_uptime_string | default('N/A') }}"
+          - "Free RAM   : {{ ansible_net_memfree_mb | default('N/A') }} MB"
+          - "Interfaces : {{ ansible_net_interfaces.keys() | list | join(', ') }}"

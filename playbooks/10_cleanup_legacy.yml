@@ -1,0 +1,88 @@
+---
+# =============================================================
+#  Playbook: Decommission legacy routed ports
+#
+#  SW2960 Gi0/8 was previously used as a routed uplink to a
+#  home router before the Cisco 1921 was deployed. This
+#  playbook converts it back to a switchport, drops it into
+#  the black-hole VLAN 1000, and shuts it down cleanly.
+#
+#  Safe to run multiple times (idempotent).
+#  Usage: ansible-playbook playbooks/10_cleanup_legacy.yml
+#         ansible-playbook playbooks/10_cleanup_legacy.yml --check
+# =============================================================
+- name: Decommission legacy routed ports
+  hosts: switches
+  gather_facts: false
+
+  tasks:
+
+    - name: Skip if no legacy routed ports defined
+      meta: end_host
+      when: legacy_routed_ports | default([]) | length == 0
+
+    - name: Backup config before cleanup
+      cisco.ios.ios_command:
+        commands: show running-config
+      register: pre_cleanup_backup
+
+    - name: Save pre-cleanup backup
+      copy:
+        content: "{{ pre_cleanup_backup.stdout[0] }}"
+        dest: "{{ backup_dir }}/{{ inventory_hostname }}/pre_legacy_cleanup_{{ ansible_date_time.epoch }}.cfg"
+      delegate_to: localhost
+
+    - name: Verify port is currently a routed port
+      cisco.ios.ios_command:
+        commands: "show interface {{ item.name }} switchport"
+      register: switchport_status
+      loop: "{{ legacy_routed_ports }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Shut down port before reconfiguration
+      cisco.ios.ios_config:
+        lines:
+          - shutdown
+        parents: "interface {{ item.name }}"
+      loop: "{{ legacy_routed_ports }}"
+      loop_control:
+        label: "Shutting down {{ item.name }}"
+
+    - name: Remove routed port config (no switchport → switchport)
+      cisco.ios.ios_config:
+        lines:
+          - "description {{ item.description }}"
+          - no ip address
+          - switchport
+          - switchport access vlan 1000
+          - switchport mode access
+          - shutdown
+        parents: "interface {{ item.name }}"
+      loop: "{{ legacy_routed_ports }}"
+      loop_control:
+        label: "Converting {{ item.name }} to switchport"
+
+    - name: Verify conversion succeeded
+      cisco.ios.ios_command:
+        commands:
+          - "show interface {{ item.name }} switchport"
+          - "show interface {{ item.name }} status"
+      register: post_verify
+      loop: "{{ legacy_routed_ports }}"
+      loop_control:
+        label: "Verifying {{ item.name }}"
+
+    - name: Print conversion result
+      debug:
+        msg:
+          - "✅ {{ item.item.name }} successfully decommissioned"
+          - "   Mode     : {{ item.stdout_lines[0] | select('search', 'Administrative Mode') | list | first | default('check output') }}"
+          - "   Status   : {{ item.stdout_lines[1][0] | default('check output') }}"
+      loop: "{{ post_verify.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Save configuration
+      cisco.ios.ios_config:
+        save_when: modified

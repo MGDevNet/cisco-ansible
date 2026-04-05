@@ -1,0 +1,44 @@
+---
+# =============================================================
+#  Playbook: Configure Management SVI on all switches
+#  Usage:  ansible-playbook playbooks/08_configure_mgmt_svi.yml
+#
+#  Configures interface VLAN10 as the management SVI using
+#  values from each switch's host_vars file.
+# =============================================================
+- name: Configure management SVI on switches
+  hosts: switches
+  gather_facts: false
+
+  tasks:
+    - name: Ensure management VLAN exists
+      cisco.ios.ios_config:
+        lines:
+          - "vlan {{ mgmt_vlan }}"
+          - "name MGMT"
+
+    - name: Configure management SVI
+      cisco.ios.ios_config:
+        lines:
+          - "description Management SVI"
+          - "ip address {{ mgmt_ip }} {{ mgmt_mask }}"
+          - "no shutdown"
+        parents: "interface Vlan{{ mgmt_vlan }}"
+
+    - name: Set default gateway
+      cisco.ios.ios_config:
+        lines:
+          - "ip default-gateway {{ mgmt_gateway }}"
+
+    - name: Save configuration
+      cisco.ios.ios_config:
+        save_when: modified
+
+    - name: Verify SVI is reachable
+      cisco.ios.ios_command:
+        commands: "show interface Vlan{{ mgmt_vlan }}"
+      register: svi_state
+
+    - name: Show SVI status
+      debug:
+        msg: "{{ svi_state.stdout_lines[0] | select('match', '.*(line protocol|Internet address).*') | list }}"

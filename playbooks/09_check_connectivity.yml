@@ -1,0 +1,43 @@
+---
+# =============================================================
+#  Playbook: Connectivity and health checks
+#  Usage:  ansible-playbook playbooks/09_check_connectivity.yml
+# =============================================================
+- name: Health and connectivity checks
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Check device is reachable via SSH
+      cisco.ios.ios_command:
+        commands: show version
+      register: version_output
+
+    - name: Check interface statuses
+      cisco.ios.ios_command:
+        commands: show interfaces status
+      register: int_status
+
+    - name: Check CDP neighbors
+      cisco.ios.ios_command:
+        commands: show cdp neighbors
+      register: cdp_output
+      ignore_errors: true
+
+    - name: Check NTP sync status
+      cisco.ios.ios_command:
+        commands: show ntp status
+      register: ntp_status
+
+    - name: Check environment (power/fans/temp)
+      cisco.ios.ios_command:
+        commands: show environment all
+      register: env_status
+      ignore_errors: true
+
+    - name: Print health summary
+      debug:
+        msg:
+          - "===== {{ inventory_hostname }} HEALTH CHECK ====="
+          - "{{ version_output.stdout_lines[0][0] | default('N/A') }}"
+          - "NTP: {{ ntp_status.stdout_lines[0][0] | default('N/A') }}"

@@ -1,0 +1,50 @@
+---
+# =============================================================
+#  Playbook: Configure VLANs + STP on switches
+#  VLANs:  11 (LAN)  |  50 (MGMT)  |  1000 (NATIVE_UNUSED)
+#  Usage:  ansible-playbook playbooks/03_configure_vlans.yml
+# =============================================================
+- name: Configure VLANs and spanning tree on switches
+  hosts: switches
+  gather_facts: false
+
+  tasks:
+    - name: Create VLANs
+      cisco.ios.ios_config:
+        lines:
+          - "vlan {{ item.id }}"
+          - "name {{ item.name }}"
+      loop: "{{ vlans }}"
+      loop_control:
+        label: "VLAN {{ item.id }} — {{ item.name }}"
+
+    - name: Shut down VLAN 1 SVI (security — never use VLAN 1)
+      cisco.ios.ios_config:
+        lines:
+          - no ip address
+          - shutdown
+        parents: interface Vlan1
+
+    - name: Set spanning-tree mode to rapid-pvst
+      cisco.ios.ios_config:
+        lines:
+          - "spanning-tree mode {{ spanning_tree_mode }}"
+          - spanning-tree extend system-id
+
+    - name: Set STP priorities (root/secondary roles per host_vars)
+      cisco.ios.ios_config:
+        lines:
+          - "spanning-tree vlan {{ item.vlan_range }} priority {{ item.priority }}"
+      loop: "{{ stp_priorities | default([]) }}"
+      loop_control:
+        label: "VLAN {{ item.vlan_range }} priority {{ item.priority }}"
+
+    - name: Apply QoS COS-DSCP map (2960CX only)
+      cisco.ios.ios_config:
+        lines:
+          - "mls qos map cos-dscp {{ qos_cos_dscp_map }}"
+      when: qos_enabled | default(false) | bool
+
+    - name: Save configuration
+      cisco.ios.ios_config:
+        save_when: modified

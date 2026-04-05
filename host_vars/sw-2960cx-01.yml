@@ -1,0 +1,82 @@
+---
+# =============================================================
+#  Host vars — sw-2960cx-01  (SW2960CX  |  10.0.50.2)
+#  Catalyst 2960CX — Core access: ProxMox cluster, TrueNAS, WAPs
+# =============================================================
+
+# ── Management SVI ────────────────────────────────────────────
+mgmt_ip:   "10.0.50.2"
+mgmt_mask: "255.255.255.0"
+
+# ── Loopback ─────────────────────────────────────────────────
+loopback_ip:   "3.3.3.3"
+loopback_mask: "255.255.255.255"
+
+# ── Port-Channel (LACP uplink — 4 members, PAgP desirable) ──
+port_channels:
+  - id: 1
+    description: "Uplink PAgP Port-Channel"
+    members:
+      - GigabitEthernet0/1
+      - GigabitEthernet0/2
+      - GigabitEthernet0/11
+      - GigabitEthernet0/12
+    mode: desirable               # PAgP — matches SW2960L
+    switchport_mode: trunk
+    allowed_vlans: "11,50"
+    native_vlan: 1000
+
+# ── Trunk ports (non-port-channel) ───────────────────────────
+switch_trunk_ports:
+  - name: GigabitEthernet0/3
+    description: "UniFi WAP"
+    allowed_vlans: "11,50"
+    native_vlan: 11               # WAP native on LAN VLAN
+
+  - name: GigabitEthernet0/4
+    description: "UniFi WAP"
+    allowed_vlans: "11,50"
+    native_vlan: 11
+
+  - name: GigabitEthernet0/9
+    description: "TrueNAS"
+    allowed_vlans: "11,50"
+    native_vlan: 1000
+
+  - name: GigabitEthernet0/10
+    description: "Spare trunk"
+    allowed_vlans: "11,50"
+    native_vlan: 1000
+
+# ── Access ports ─────────────────────────────────────────────
+switch_access_ports:
+  - name: GigabitEthernet0/5
+    description: "Host"
+    access_vlan: 11
+    portfast: true
+    bpduguard: false
+
+  - name: GigabitEthernet0/6
+    description: "ProxMox node 1"
+    access_vlan: 11
+    portfast: true
+    bpduguard: false
+
+  - name: GigabitEthernet0/7
+    description: "ProxMox node 2"
+    access_vlan: 11
+    portfast: true
+    bpduguard: false
+
+  - name: GigabitEthernet0/8
+    description: "ProxMox node 3"
+    access_vlan: 11
+    portfast: true
+    bpduguard: false
+
+# ── Security: accounts to REMOVE ─────────────────────────────
+insecure_users:
+  - cisco          # password 0 cisco — cleartext, must be removed
+
+# ── QoS ──────────────────────────────────────────────────────
+qos_enabled: true

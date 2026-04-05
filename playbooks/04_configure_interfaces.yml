@@ -1,0 +1,125 @@
+---
+# =============================================================
+#  Playbook: Configure switch interfaces
+#  Handles: Port-Channels (PAgP), trunk ports, access ports,
+#           management SVI, unused port shutdown.
+#  Usage:  ansible-playbook playbooks/04_configure_interfaces.yml
+#          ansible-playbook playbooks/04_configure_interfaces.yml --limit sw-2960cx-01
+# =============================================================
+- name: Configure switch interfaces
+  hosts: switches
+  gather_facts: false
+
+  tasks:
+
+    # ── Loopback ────────────────────────────────────────────────
+    - name: Configure Loopback1
+      cisco.ios.ios_config:
+        lines:
+          - "ip address {{ loopback_ip }} {{ loopback_mask }}"
+        parents: interface Loopback1
+      when: loopback_ip is defined
+
+    # ── Port-Channel members ────────────────────────────────────
+    - name: Configure Port-Channel member interfaces
+      cisco.ios.ios_config:
+        lines:
+          - "description {{ item.0.description }}"
+          - "switchport trunk allowed vlan {{ item.0.allowed_vlans }}"
+          - "switchport trunk native vlan {{ item.0.native_vlan }}"
+          - switchport mode trunk
+          - "channel-group {{ item.0.id }} mode {{ item.0.mode }}"
+        parents: "interface {{ item.1 }}"
+      loop: "{{ port_channels | default([]) | subelements('members') }}"
+      loop_control:
+        label: "Po{{ item.0.id }} — {{ item.1 }}"
+
+    # ── Port-Channel logical interface ─────────────────────────
+    - name: Configure Port-Channel logical interface
+      cisco.ios.ios_config:
+        lines:
+          - "description {{ item.description }}"
+          - "switchport trunk allowed vlan {{ item.allowed_vlans }}"
+          - "switchport trunk native vlan {{ item.native_vlan }}"
+          - switchport mode trunk
+        parents: "interface Port-channel{{ item.id }}"
+      loop: "{{ port_channels | default([]) }}"
+      loop_control:
+        label: "Port-channel{{ item.id }}"
+
+    # ── Trunk ports (non-port-channel) ─────────────────────────
+    - name: Configure trunk ports
+      cisco.ios.ios_config:
+        lines:
+          - "description {{ item.description | default('') }}"
+          - "switchport trunk allowed vlan {{ item.allowed_vlans }}"
+          - "switchport trunk native vlan {{ item.native_vlan }}"
+          - switchport mode trunk
+          - no shutdown
+        parents: "interface {{ item.name }}"
+      loop: "{{ switch_trunk_ports | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # ── Access ports ────────────────────────────────────────────
+    - name: Configure access ports
+      cisco.ios.ios_config:
+        lines:
+          - "description {{ item.description | default('') }}"
+          - "switchport access vlan {{ item.access_vlan }}"
+          - switchport mode access
+          - no shutdown
+        parents: "interface {{ item.name }}"
+      loop: "{{ switch_access_ports | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Apply portfast on access ports where enabled
+      cisco.ios.ios_config:
+        lines:
+          - spanning-tree portfast edge
+        parents: "interface {{ item.name }}"
+      loop: "{{ switch_access_ports | default([]) | selectattr('portfast', 'true') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Apply BPDU guard on access ports where enabled
+      cisco.ios.ios_config:
+        lines:
+          - spanning-tree bpduguard enable
+        parents: "interface {{ item.name }}"
+      loop: "{{ switch_access_ports | default([]) | selectattr('bpduguard', 'true') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # ── Shut down unused ports ──────────────────────────────────
+    - name: Shut down unused ports and assign to native VLAN
+      cisco.ios.ios_config:
+        lines:
+          - description UNUSED
+          - switchport access vlan 1000
+          - switchport mode access
+          - shutdown
+        parents: "interface {{ item }}"
+      loop: "{{ unused_ports | default([]) }}"
+      loop_control:
+        label: "{{ item }}"
+
+    # ── Management SVI ──────────────────────────────────────────
+    - name: Configure management SVI (Vlan50)
+      cisco.ios.ios_config:
+        lines:
+          - description MGMT
+          - "ip address {{ mgmt_ip }} {{ mgmt_mask }}"
+          - no ip route-cache
+          - no shutdown
+        parents: "interface Vlan{{ mgmt_vlan_id }}"
+
+    - name: Set default gateway
+      cisco.ios.ios_config:
+        lines:
+          - "ip default-gateway {{ mgmt_gateway }}"
+
+    - name: Save configuration
+      cisco.ios.ios_config:
+        save_when: modified
