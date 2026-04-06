@@ -1,11 +1,18 @@
 ---
-# =============================================================
-#  Playbook: Backup all device configs
-#  Usage:  ansible-playbook playbooks/01_backup_configs.yml
-# =============================================================
 - name: Backup running configurations
   hosts: all
   gather_facts: false
+  connection: local
+
+  vars_files:
+    - "{{ playbook_dir }}/../group_vars/all/vault.yml"
+
+  vars:
+    backup_dir:    "{{ lookup('env', 'HOME') }}/vscode/cisco-ansible/backups"
+    timestamp:     "{{ now(fmt='%Y-%m-%d_%H-%M-%S') }}"
+    device_user:   "netadmin"
+    device_pass:   "{{ vault_device_password }}"
+    device_secret: "{{ vault_enable_password }}"
 
   tasks:
     - name: Ensure backup directory exists
@@ -13,28 +20,27 @@
         path: "{{ backup_dir }}/{{ inventory_hostname }}"
         state: directory
         mode: "0750"
-      delegate_to: localhost
 
-    - name: Fetch running configuration
-      cisco.ios.ios_command:
-        commands: show running-config
-      register: running_config
-
-    - name: Save config to timestamped file
-      copy:
-        content: "{{ running_config.stdout[0] }}"
-        dest: "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ ansible_date_time.date }}_{{ ansible_date_time.time | replace(':','-') }}.cfg"
-      delegate_to: localhost
+    - name: Fetch running config via netmiko
+      script: ../scripts/netmiko_fetch.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        OUTPUT_FILE:   "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ timestamp }}.cfg"
 
     - name: Symlink latest backup
       file:
-        src:  "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ ansible_date_time.date }}_{{ ansible_date_time.time | replace(':','-') }}.cfg"
-        dest: "{{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
+        src:   "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ timestamp }}.cfg"
+        dest:  "{{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
         state: link
         force: true
-      delegate_to: localhost
+        follow: false
 
-  post_tasks:
     - name: Backup summary
       debug:
         msg: "✅ {{ inventory_hostname }} backed up → {{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
