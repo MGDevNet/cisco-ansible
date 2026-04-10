@@ -1,29 +1,36 @@
 ---
-# =============================================================
-#  Playbook: Gather and display device facts
-#  Usage:  ansible-playbook playbooks/02_gather_facts.yml
-#          ansible-playbook playbooks/02_gather_facts.yml --limit routers
-# =============================================================
 - name: Gather device facts
   hosts: all
   gather_facts: false
+  connection: local
+
+  vars_files:
+    - "{{ playbook_dir }}/../group_vars/all/vault.yml"
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ vault_device_password }}"
+    device_secret: "{{ vault_enable_password }}"
 
   tasks:
-    - name: Collect IOS facts
-      cisco.ios.ios_facts:
-        gather_subset:
-          - hardware
-          - interfaces
-          - config
+    - name: Gather show version + interfaces via netmiko
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show version
+          show inventory
+          show ip interface brief
+          show interfaces status
+      register: facts_raw
 
-    - name: Display device summary
+    - name: Display facts
       debug:
-        msg:
-          - "Host       : {{ inventory_hostname }}"
-          - "Hostname   : {{ ansible_net_hostname }}"
-          - "Model      : {{ ansible_net_model }}"
-          - "IOS Version: {{ ansible_net_version }}"
-          - "Serial     : {{ ansible_net_serialnum }}"
-          - "Uptime     : {{ ansible_net_uptime_string | default('N/A') }}"
-          - "Free RAM   : {{ ansible_net_memfree_mb | default('N/A') }} MB"
-          - "Interfaces : {{ ansible_net_interfaces.keys() | list | join(', ') }}"
+        msg: "{{ facts_raw.stdout_lines }}"
