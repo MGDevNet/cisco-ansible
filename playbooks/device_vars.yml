@@ -1,0 +1,13 @@
+---
+# =============================================================
+#  Shared device credentials — included by all playbooks
+#  These values are loaded from group_vars/all/vault.yml
+#  when the playbook is run with --ask-vault-pass.
+#
+#  If vault is not yet encrypted, credentials are read from
+#  group_vars/all/vault.yml directly as plaintext.
+# =============================================================
+device_user:   "netadmin"
+device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
+backup_dir:    "{{ lookup('env', 'HOME') }}/vscode/cisco-ansible/backups"

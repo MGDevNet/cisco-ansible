@@ -1,137 +1,97 @@
 ---
-# =============================================================
-#  Playbook: Security hardening baseline
-#  Fixes all issues found in running configs:
-#    - Removes cleartext user 'cisco' (2960CX)
-#    - Removes SNMP RW community 'cisco' (2960L)
-#    - Enables service password-encryption
-#    - Disables ip http server / ip http secure-server
-#    - Locks VTY 5-15 to SSH (2960L had no transport input)
-#    - Sets exec-timeout on all VTY lines
-#    - Applies NTP, banner, logging
-#  Usage:  ansible-playbook playbooks/06_harden_devices.yml
-#          ansible-playbook playbooks/06_harden_devices.yml --check
-# =============================================================
-- name: Security hardening — all devices
+- name: Security hardening baseline — all devices
   hosts: all
   gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
+    - name: Apply hardening baseline
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          service password-encryption
+          service timestamps log datetime msec
+          service timestamps debug datetime msec
+          no ip http server
+          no ip http secure-server
+          no ip source-route
+          ip ssh version 2
+          ntp server 216.239.35.0
+          ntp server 216.239.35.4
+          line con 0
+           login local
+           logging synchronous
+           exec-timeout 15 0
+          line vty 0
+           login local
+           transport input ssh
+           logging synchronous
+           exec-timeout 30 0
+          line vty 1 4
+           login local
+           transport input ssh
+          line vty 5 15
+           login local
+           transport input ssh
 
-    # ── Password encryption ───────────────────────────────────
-    - name: Enable service password-encryption
-      cisco.ios.ios_config:
-        lines:
-          - service password-encryption
+    - name: Remove insecure user cisco (2960CX only)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS:      "no username cisco"
+      when: inventory_hostname == 'sw-2960cx-01'
 
-    # ── Disable HTTP management interface ─────────────────────
-    - name: Disable HTTP and HTTPS server
-      cisco.ios.ios_config:
-        lines:
-          - no ip http server
-          - no ip http secure-server
+    - name: Remove insecure SNMP RW community (2960L only)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS:      "no snmp-server community cisco RW"
+      when: inventory_hostname == 'sw-2960l-01'
 
-    # ── Disable unused services ───────────────────────────────
-    - name: Disable unused / risky services
-      cisco.ios.ios_config:
-        lines:
-          - no ip source-route
-          - no ip proxy-arp
-          - no ip forward-protocol nd
-        match: none
+    - name: Verify hardening
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show run | include username
+          show run | include ip http
+          show ntp status
+      register: harden_verify
 
-    # ── Remove insecure local accounts ───────────────────────
-    - name: Remove insecure user accounts (e.g. 'cisco')
-      cisco.ios.ios_config:
-        lines:
-          - "no username {{ item }}"
-      loop: "{{ insecure_users | default([]) }}"
-      loop_control:
-        label: "Removing user: {{ item }}"
-      when: insecure_users | default([]) | length > 0
-
-    # ── Remove cleartext SNMP RW community ───────────────────
-    - name: Remove insecure SNMP RW community string
-      cisco.ios.ios_config:
-        lines:
-          - no snmp-server community cisco RW
-      when: remove_snmp_rw_community | default(false) | bool
-
-    # ── Lock VTY lines to SSH only ────────────────────────────
-    - name: Lock VTY 0 — SSH only, exec-timeout 30m
-      cisco.ios.ios_config:
-        lines:
-          - transport input ssh
-          - exec-timeout 30 0
-          - logging synchronous
-          - login local
-        parents: line vty 0
-
-    - name: Lock VTY 1-4 — SSH only
-      cisco.ios.ios_config:
-        lines:
-          - transport input ssh
-          - login local
-        parents: line vty 1 4
-
-    - name: Lock VTY 5-15 — SSH only (fixes 2960L gap)
-      cisco.ios.ios_config:
-        lines:
-          - transport input ssh
-          - login local
-        parents: line vty 5 15
-
-    # ── Console line ─────────────────────────────────────────
-    - name: Harden console line
-      cisco.ios.ios_config:
-        lines:
-          - login local
-          - logging synchronous
-          - exec-timeout 15 0
-        parents: line con 0
-
-    # ── NTP ───────────────────────────────────────────────────
-    - name: Configure NTP servers
-      cisco.ios.ios_config:
-        lines:
-          - "ntp server {{ item }}"
-      loop: "{{ ntp_servers }}"
-
-    # ── Logging ───────────────────────────────────────────────
-    - name: Configure logging timestamps
-      cisco.ios.ios_config:
-        lines:
-          - service timestamps log datetime msec
-          - service timestamps debug datetime msec
-
-    # ── SSH version ───────────────────────────────────────────
-    - name: Enforce SSH version 2
-      cisco.ios.ios_config:
-        lines:
-          - ip ssh version 2
-
-    # ── Banner ────────────────────────────────────────────────
-    - name: Set MOTD banner
-      cisco.ios.ios_banner:
-        banner: motd
-        text: |
-          ******************************************
-          *  AUTHORIZED ACCESS ONLY — HOME LAB   *
-          *  All sessions are logged               *
-          ******************************************
-        state: present
-
-    - name: Save configuration
-      cisco.ios.ios_config:
-        save_when: modified
-
-  post_tasks:
     - name: Hardening summary
       debug:
-        msg:
-          - "✅ {{ inventory_hostname }} hardened"
-          - "   - HTTP server disabled"
-          - "   - All VTY lines SSH-only"
-          - "   - Password encryption enabled"
-          - "   - Insecure accounts removed: {{ insecure_users | default([]) }}"
-          - "   - SNMP RW community removed: {{ remove_snmp_rw_community | default(false) }}"
+        msg: "{{ harden_verify.stdout_lines }}"

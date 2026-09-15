@@ -1,192 +1,177 @@
-# Cisco Home Lab — Ansible Automation
+# Cisco Home Lab — Ansible Automation (HOME LAB)
 
-Ansible-based network automation for a Cisco home lab consisting of:
-- **2× Catalyst 2960CX** access switches
-- **1× Catalyst 2960L** access switch  
-- **1× Cisco 1921 ISR** router  
-*(placeholder for 4th switch in `inventory/hosts.yml`)*
+Ansible network automation for a Cisco home lab using **netmiko** as the SSH transport — required for IOS 15.x devices that only support legacy SSH algorithms.
 
----
+## Lab Topology
+
+```
+Internet
+    │
+GL-iNet (WiFi client — condo WiFi)
+    │ Ethernet
+    │
+[Gi0/0/0] ISR4331/R4331 [Gi0/0/1] ──── [Gi0/0] ISR1921/R1920 [Gi0/1 trunk]
+  WAN/NAT                  10.0.0.0/30      Lab router                │
+  OSPF DR                  OSPF link                            ┌──────┴──────┐
+                                                           SW2960CX      SW2960L
+                                                           10.0.50.2   10.0.50.3
+                                                           (STP root)
+
+Management network: VLAN 50 — 10.0.50.0/24
+  10.0.50.1 — R1920  (Gi0/1.50)
+  10.0.50.2 — SW2960CX (Vlan50 SVI)
+  10.0.50.3 — SW2960L  (Vlan50 SVI)
+  10.0.50.4 — R4331  (Gi0 — dedicated OOB mgmt port, VRF Mgmt-intf)
+```
 
 ## Prerequisites
 
-| Requirement | Version |
-|---|---|
-| Python | ≥ 3.9 |
-| Ansible | ≥ 2.14 |
-| cisco.ios collection | ≥ 6.0.0 |
-
-### 1. Install Ansible
-
+### Python packages
 ```bash
-pip install ansible
+pip install -r requirements.txt
 ```
 
-### 2. Install required collections
-
+### Ansible collections
 ```bash
 ansible-galaxy collection install -r requirements.yml
 ```
 
-### 3. Enable SSH on each Cisco device
-
-Run these commands on every device via console before first use:
-
+### WSL SSH config (required for IOS 15.x legacy SSH)
+```bash
+cat > ~/.ssh/config << 'SSHEOF'
+Host 10.0.50.*
+    KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1,diffie-hellman-group-exchange-sha1
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedKeyTypes +ssh-rsa
+    MACs +hmac-sha1,hmac-sha1-96
+    PubkeyAuthentication no
+    GSSAPIAuthentication no
+    PreferredAuthentications keyboard-interactive,password
+    StrictHostKeyChecking no
+SSHEOF
+chmod 600 ~/.ssh/config
 ```
-conf t
- hostname <device-name>
- ip domain-name homelab.local
- crypto key generate rsa modulus 2048
- ip ssh version 2
- username admin privilege 15 secret <your-password>
- enable secret <your-enable-password>
- line vty 0 4
-  transport input ssh
-  login local
-end
-write memory
-```
-
----
 
 ## Quick Start
 
-### Step 1 — Update IPs in inventory
-
-Edit `inventory/hosts.yml` and set `ansible_host` to each device's real IP.
-
-### Step 2 — Set credentials
-
-Edit `group_vars/all/vault.yml` with your passwords, then encrypt it:
-
 ```bash
-ansible-vault encrypt group_vars/all/vault.yml
-```
+# Test connectivity to all devices
+ansible-playbook playbooks/02_gather_facts.yml
 
-You'll be prompted for a vault password. Store it somewhere safe (e.g., a password manager).
-
-### Step 3 — Test connectivity
-
-```bash
-ansible all -m ping --ask-vault-pass
-```
-
-### Step 4 — Run your first playbook
-
-```bash
 # Backup all configs
-ansible-playbook playbooks/01_backup_configs.yml --ask-vault-pass
+ansible-playbook playbooks/01_backup_configs.yml
 
-# Show device facts
-ansible-playbook playbooks/02_gather_facts.yml --ask-vault-pass
+# Target a single device
+ansible-playbook playbooks/02_gather_facts.yml --limit router-4331
 
 # Full site deployment
-ansible-playbook playbooks/00_site.yml --ask-vault-pass
+ansible-playbook playbooks/00_site.yml
 ```
-
----
 
 ## Project Structure
 
 ```
 cisco-ansible/
-├── ansible.cfg                     # Ansible settings
-├── requirements.yml                # Galaxy collections
-├── README.md
+├── ansible.cfg                      # Ansible settings
+├── requirements.yml                 # Galaxy collections
+├── requirements.txt                 # Python pip packages
 │
 ├── inventory/
-│   └── hosts.yml                   # Device inventory (IPs, groups)
+│   └── hosts.yml                    # All devices + management IPs
 │
 ├── group_vars/
 │   ├── all/
-│   │   ├── main.yml                # Vars for every device
-│   │   └── vault.yml               # Encrypted credentials ← ENCRYPT THIS
-│   ├── switches.yml                # VLAN list, STP settings
-│   └── routers.yml                 # Router-specific vars
+│   │   ├── main.yml                 # Global vars
+│   │   └── vault.yml                # Credentials (encrypt this!)
+│   ├── switches.yml                 # Switch-specific vars
+│   └── routers.yml                  # Router-specific vars
 │
 ├── host_vars/
-│   ├── sw-2960cx-01.yml            # Per-port config for 2960CX #1
-│   ├── sw-2960cx-02.yml            # Per-port config for 2960CX #2
-│   ├── sw-2960l-01.yml             # Per-port config for 2960L
-│   └── router-1921.yml             # Interface & route config for 1921
+│   ├── router-1921.yml              # 1921 specific config
+│   ├── router-4331.yml              # 4331 specific config
+│   ├── sw-2960cx-01.yml             # 2960CX port layout
+│   └── sw-2960l-01.yml              # 2960L port layout
+│
+├── scripts/
+│   └── netmiko_run.py               # Universal SSH executor
+│                                    # Modes: show | config | save
 │
 ├── playbooks/
-│   ├── 00_site.yml                 # Master — imports all playbooks
-│   ├── 01_backup_configs.yml       # Backup running-config from all devices
-│   ├── 02_gather_facts.yml         # Display model, IOS version, uptime
-│   ├── 03_configure_vlans.yml      # Provision VLANs + STP on switches
-│   ├── 04_configure_interfaces.yml # Access/trunk port config on switches
-│   ├── 05_configure_router.yml     # Interface, DNS, static routes on 1921
-│   ├── 06_harden_devices.yml       # Security baseline (NTP, SSH-only, banner)
-│   ├── 07_rolling_update.yml       # Push ad-hoc config change (one at a time)
-│   ├── 08_configure_mgmt_svi.yml   # Management VLAN SVI on switches
-│   └── 09_check_connectivity.yml   # Health/connectivity checks
+│   ├── 00_site.yml                  # Master — runs all playbooks
+│   ├── 01_backup_configs.yml        # Backup all running configs
+│   ├── 02_gather_facts.yml          # Show version/inventory/interfaces
+│   ├── 03_configure_vlans.yml       # VLANs 11/50/1000 + STP
+│   ├── 04_configure_interfaces.yml  # Port-channels, trunks, access ports
+│   ├── 05_configure_router.yml      # 1921 — OSPF, DHCP, subinterfaces
+│   ├── 06_harden_devices.yml        # Security baseline all devices
+│   ├── 07_rolling_update.yml        # Ad-hoc config push (serial: 1)
+│   ├── 09_check_connectivity.yml    # Health checks
+│   ├── 10_cleanup_legacy.yml        # Decommission SW2960L Gi0/8
+│   └── 11_configure_4331.yml        # 4331 — WAN, NAT, OSPF
 │
-└── backups/                        # Auto-created; timestamped .cfg files
+└── backups/                         # Auto-created timestamped .cfg files
 ```
 
----
-
-## Common Commands
+## Playbook Tags
 
 ```bash
-# Run against a single device
-ansible-playbook playbooks/03_configure_vlans.yml --limit sw-2960cx-01 --ask-vault-pass
-
-# Dry-run (check mode — no changes applied)
-ansible-playbook playbooks/06_harden_devices.yml --check --ask-vault-pass
-
-# Run only tasks with a specific tag
-ansible-playbook playbooks/00_site.yml --tags backup --ask-vault-pass
-
-# Push an ad-hoc config line to all switches
-ansible-playbook playbooks/07_rolling_update.yml \
-  -e "target_hosts=switches" \
-  -e "config_lines='ntp server 216.239.35.0'" \
-  --ask-vault-pass
-
-# Show inventory
-ansible-inventory --list --yaml
-
-# Test reachability without a playbook
-ansible all -m cisco.ios.ios_command -a "commands='show version'" --ask-vault-pass
+ansible-playbook playbooks/00_site.yml --tags backup
+ansible-playbook playbooks/00_site.yml --tags vlans
+ansible-playbook playbooks/00_site.yml --tags interfaces
+ansible-playbook playbooks/00_site.yml --tags router
+ansible-playbook playbooks/00_site.yml --tags harden
+ansible-playbook playbooks/00_site.yml --tags check
+ansible-playbook playbooks/00_site.yml --tags router4331
 ```
 
----
+## How netmiko_run.py works
 
-## Adding the 4th Switch
+Every playbook calls `scripts/netmiko_run.py` via Ansible's `script` module.
+Pass commands via environment variables:
 
-1. Uncomment the placeholder block in `inventory/hosts.yml`
-2. Create `host_vars/<hostname>.yml` using an existing host_vars file as a template
-3. Run: `ansible-playbook playbooks/00_site.yml --limit <new-hostname> --ask-vault-pass`
+```yaml
+- name: Example task
+  script: ../scripts/netmiko_run.py
+  args:
+    executable: python3
+  environment:
+    DEVICE_HOST:   "{{ ansible_host }}"
+    DEVICE_USER:   "netadmin"
+    DEVICE_PASS:   "{{ device_pass }}"
+    DEVICE_SECRET: "{{ device_secret }}"
+    DEVICE_TYPE:   "cisco_ios"
+    MODE:          "config"        # show | config | save
+    COMMANDS: |
+      interface GigabitEthernet0/0
+       description WAN
+       no shutdown
+```
 
----
+## CCNA Study — OSPF Lab
 
-## Vault Cheatsheet
+Both routers are configured with OSPF area 0:
+
+```
+R4331 (router-id 4.4.4.4) ←─ OSPF area 0 ─→ R1920 (router-id 1.1.1.1)
+      Gi0/0/1: 10.0.0.1/30                    Gi0/0: 10.0.0.2/30
+```
+
+Verify neighbor adjacency:
+```
+R4331# show ip ospf neighbor
+R1920# show ip ospf neighbor
+```
+
+## Credential Management
+
+Credentials are currently stored as plaintext in `playbooks/` vars blocks for development. Before pushing to a shared/public repo:
 
 ```bash
-# Encrypt the vault file (first time)
+# Move credentials to vault
 ansible-vault encrypt group_vars/all/vault.yml
 
-# Edit credentials later
-ansible-vault edit group_vars/all/vault.yml
-
-# Store vault password in a file (avoid typing it every run)
-echo "myvaultpassword" > ~/.vault_pass
-chmod 600 ~/.vault_pass
-# Then use: --vault-password-file ~/.vault_pass  instead of --ask-vault-pass
+# Then update each playbook to use:
+# device_pass: "{{ vault_device_password }}"
+# device_secret: "{{ vault_enable_password }}"
+# And add: --ask-vault-pass to all ansible-playbook commands
 ```
-
----
-
-## VLAN Reference
-
-| VLAN | Name | Purpose |
-|---|---|---|
-| 10 | MGMT | Device management SVIs |
-| 20 | SERVERS | Lab servers |
-| 30 | WORKSTATIONS | End-user devices |
-| 40 | WIRELESS | Access points |
-| 99 | NATIVE_UNUSED | Native VLAN on trunks (unused) |
-
-Modify the VLAN list in `group_vars/switches.yml`.

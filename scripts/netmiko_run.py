@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# =============================================================
+#  netmiko_run.py — Universal Cisco IOS executor
+#  Called by all Ansible playbooks via the script module.
+#
+#  Environment variables:
+#    DEVICE_HOST    — device IP
+#    DEVICE_USER    — SSH username
+#    DEVICE_PASS    — SSH password
+#    DEVICE_SECRET  — enable secret
+#    DEVICE_TYPE    — netmiko device type (cisco_ios)
+#    MODE           — "show" | "config" | "save"
+#    COMMANDS       — newline-separated commands to run
+#    OUTPUT_FILE    — (optional) file path to write output to
+# =============================================================
 import os, sys
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
@@ -44,7 +58,7 @@ try:
         output = "! write memory OK"
 
     else:
-        print(f"ERROR: unknown MODE '{mode}'", file=sys.stderr)
+        print(f"ERROR: unknown MODE '{mode}'. Use: show | config | save", file=sys.stderr)
         conn.disconnect()
         sys.exit(1)
 

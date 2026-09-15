@@ -1,10 +1,10 @@
 ---
 # =============================================================
-#  Master site playbook — runs ALL playbooks in order
-#  Usage:  ansible-playbook playbooks/00_site.yml
-#          ansible-playbook playbooks/00_site.yml --tags backup
-#          ansible-playbook playbooks/00_site.yml --tags vlans,interfaces
-#          ansible-playbook playbooks/00_site.yml --check   (dry run)
+#  Master site playbook
+#  Usage:
+#    ansible-playbook playbooks/00_site.yml
+#    ansible-playbook playbooks/00_site.yml --tags backup
+#    ansible-playbook playbooks/00_site.yml --limit router-4331
 # =============================================================
 - import_playbook: 01_backup_configs.yml
   tags: [backup, always]
@@ -13,22 +13,22 @@
   tags: [facts]
 
 - import_playbook: 03_configure_vlans.yml
-  tags: [vlans, switches]
+  tags: [vlans]
 
 - import_playbook: 04_configure_interfaces.yml
-  tags: [interfaces, switches]
+  tags: [interfaces]
 
 - import_playbook: 05_configure_router.yml
   tags: [router]
 
 - import_playbook: 06_harden_devices.yml
-  tags: [harden, security]
-
-- import_playbook: 08_configure_mgmt_svi.yml
-  tags: [svi, mgmt, switches]
+  tags: [harden]
 
 - import_playbook: 09_check_connectivity.yml
-  tags: [check, health]
+  tags: [check]
 
 - import_playbook: 10_cleanup_legacy.yml
-  tags: [cleanup, legacy]
+  tags: [cleanup]
+
+- import_playbook: 11_configure_4331.yml
+  tags: [router4331]

@@ -4,15 +4,12 @@
   gather_facts: false
   connection: local
 
-  vars_files:
-    - "{{ playbook_dir }}/../group_vars/all/vault.yml"
-
   vars:
     backup_dir:    "{{ lookup('env', 'HOME') }}/vscode/cisco-ansible/backups"
     timestamp:     "{{ now(fmt='%Y-%m-%d_%H-%M-%S') }}"
     device_user:   "netadmin"
-    device_pass:   "{{ vault_device_password }}"
-    device_secret: "{{ vault_enable_password }}"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
     - name: Ensure backup directory exists
@@ -22,7 +19,7 @@
         mode: "0750"
 
     - name: Fetch running config via netmiko
-      script: ../scripts/netmiko_fetch.py
+      script: ../scripts/netmiko_run.py
       args:
         executable: python3
       environment:
@@ -31,16 +28,18 @@
         DEVICE_PASS:   "{{ device_pass }}"
         DEVICE_SECRET: "{{ device_secret }}"
         DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS:      "show running-config"
         OUTPUT_FILE:   "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ timestamp }}.cfg"
 
     - name: Symlink latest backup
       file:
-        src:   "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ timestamp }}.cfg"
-        dest:  "{{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
-        state: link
-        force: true
+        src:    "{{ backup_dir }}/{{ inventory_hostname }}/{{ inventory_hostname }}_{{ timestamp }}.cfg"
+        dest:   "{{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
+        state:  link
+        force:  true
         follow: false
 
     - name: Backup summary
       debug:
-        msg: "✅ {{ inventory_hostname }} backed up → {{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"
+        msg: "✅ {{ inventory_hostname }} → {{ backup_dir }}/{{ inventory_hostname }}/LATEST.cfg"

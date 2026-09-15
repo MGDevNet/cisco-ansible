@@ -1,122 +1,104 @@
 ---
-# =============================================================
-#  Playbook: Configure Cisco 1921 (R1920)
-#  Topology: Gi0/0 = WAN DHCP + NAT outside
-#            Gi0/1 = trunk (no IP)
-#            Gi0/1.11 = LAN  10.0.11.1/24  dot1Q 11  NAT inside
-#            Gi0/1.50 = MGMT 10.0.50.1/24    dot1Q 50
-#  Usage:  ansible-playbook playbooks/05_configure_router.yml
-# =============================================================
 - name: Configure Cisco 1921 router (R1920)
-  hosts: routers
+  hosts: router-1921
   gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
+    - name: Configure interfaces
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          interface Loopback1
+           ip address 1.1.1.1 255.255.255.255
+          interface GigabitEthernet0/0
+           description WAN-to-R4331
+           ip address 10.0.0.2 255.255.255.252
+           no shutdown
+          interface GigabitEthernet0/1
+           no ip address
+           duplex auto
+           speed auto
+           no shutdown
+          interface GigabitEthernet0/1.11
+           description LAN-VLAN11
+           encapsulation dot1Q 11
+           ip address 10.0.11.1 255.255.255.0
+          interface GigabitEthernet0/1.50
+           description MGMT-VLAN50
+           encapsulation dot1Q 50
+           ip address 10.0.50.1 255.255.255.0
 
-    # ── Loopback ─────────────────────────────────────────────
-    - name: Configure Loopback1
-      cisco.ios.ios_config:
-        lines:
-          - "ip address {{ router_loopback.ip }} {{ router_loopback.mask }}"
-        parents: interface Loopback1
+    - name: Configure DHCP pools
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          ip dhcp excluded-address 10.0.11.0 10.0.11.50
+          ip dhcp pool LAN
+           network 10.0.11.0 255.255.255.0
+           dns-server 8.8.8.8
+           default-router 10.0.11.1
+          ip dhcp pool host_10.0.11.68
+           host 10.0.11.68 255.255.255.0
+           client-identifier 0200.0000.0001
 
-    # ── WAN interface ────────────────────────────────────────
-    - name: Configure WAN interface (Gi0/0 — DHCP + NAT outside)
-      cisco.ios.ios_config:
-        lines:
-          - description WAN-ISP
-          - ip address dhcp
-          - ip nat outside
-          - no ip virtual-reassembly in
-          - duplex auto
-          - speed auto
-          - no shutdown
-        parents: interface GigabitEthernet0/0
+    - name: Configure OSPF area 0
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          router ospf 1
+           router-id 1.1.1.1
+           network 10.0.0.0 0.0.0.3 area 0
+           network 10.0.11.0 0.0.0.255 area 0
+           network 10.0.50.0 0.0.0.255 area 0
+           network 1.1.1.1 0.0.0.0 area 0
 
-    # ── Trunk parent (Gi0/1 — no IP, carries subinterfaces) ──
-    - name: Configure Gi0/1 as trunk parent (no IP)
-      cisco.ios.ios_config:
-        lines:
-          - no ip address
-          - duplex auto
-          - speed auto
-          - no shutdown
-        parents: interface GigabitEthernet0/1
+    - name: Verify routing
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show ip interface brief
+          show ip route
+          show ip ospf neighbor
+      register: verify_result
 
-    # ── Subinterface: LAN VLAN 11 ────────────────────────────
-    - name: Configure LAN subinterface (Gi0/1.11 — VLAN 11)
-      cisco.ios.ios_config:
-        lines:
-          - description LAN-VLAN11
-          - "encapsulation dot1Q 11"
-          - ip address 10.0.11.1 255.255.255.0
-          - ip nat inside
-          - no ip virtual-reassembly in
-        parents: interface GigabitEthernet0/1.11
-
-    # ── Subinterface: MGMT VLAN 50 ───────────────────────────
-    - name: Configure MGMT subinterface (Gi0/1.50 — VLAN 50)
-      cisco.ios.ios_config:
-        lines:
-          - description MGMT-VLAN50
-          - "encapsulation dot1Q 50"
-          - ip address 10.0.50.1 255.255.255.0
-        parents: interface GigabitEthernet0/1.50
-
-    # ── DHCP ─────────────────────────────────────────────────
-    - name: Configure DHCP excluded addresses
-      cisco.ios.ios_config:
-        lines:
-          - ip dhcp excluded-address 10.0.11.0 10.0.11.50
-
-    - name: Configure DHCP LAN pool
-      cisco.ios.ios_config:
-        lines:
-          - network 10.0.11.0 255.255.255.0
-          - dns-server 8.8.8.8
-          - default-router 10.0.11.1
-        parents: ip dhcp pool LAN
-
-    - name: Configure static DHCP binding (media server .68)
-      cisco.ios.ios_config:
-        lines:
-          - host 10.0.11.68 255.255.255.0
-          - client-identifier 0200.0000.0001
-        parents: ip dhcp pool host_10.0.11.68
-
-    # ── NAT ──────────────────────────────────────────────────
-    - name: Configure NAT ACL 100 (LAN masquerade)
-      cisco.ios.ios_config:
-        lines:
-          - permit ip 10.0.11.0 0.0.0.255 any
-        parents: "access-list 100"
-
-    - name: Configure NAT overload (PAT) on WAN
-      cisco.ios.ios_config:
-        lines:
-          - ip nat inside source list 100 interface GigabitEthernet0/0 overload
-
-    - name: Configure static NAT — media server port 8096
-      cisco.ios.ios_config:
-        lines:
-          - ip nat inside source static tcp 10.0.11.13 8096 interface GigabitEthernet0/0 8096
-
-    # ── Routing ───────────────────────────────────────────────
-    - name: Configure static routes
-      cisco.ios.ios_config:
-        lines:
-          - ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/0 172.16.0.1
-          - ip route 172.16.0.0 255.255.255.0 GigabitEthernet0/0 172.16.0.1
-          - ip route 10.0.11.0 255.255.255.0 GigabitEthernet0/1.11
-          - ip cef
-
-    # ── DNS ───────────────────────────────────────────────────
-    - name: Disable DNS lookup (prevent typo delays)
-      cisco.ios.ios_config:
-        lines:
-          - no ip domain lookup
-          - ip domain name home.router
-
-    - name: Save configuration
-      cisco.ios.ios_config:
-        save_when: modified
+    - name: Router summary
+      debug:
+        msg: "{{ verify_result.stdout_lines }}"

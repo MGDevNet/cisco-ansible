@@ -4,13 +4,10 @@
   gather_facts: false
   connection: local
 
-  vars_files:
-    - "{{ playbook_dir }}/../group_vars/all/vault.yml"
-
   vars:
     device_user:   "netadmin"
-    device_pass:   "{{ vault_device_password }}"
-    device_secret: "{{ vault_enable_password }}"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
     - name: Gather show version + interfaces via netmiko

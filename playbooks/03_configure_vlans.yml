@@ -1,50 +1,83 @@
 ---
-# =============================================================
-#  Playbook: Configure VLANs + STP on switches
-#  VLANs:  11 (LAN)  |  50 (MGMT)  |  1000 (NATIVE_UNUSED)
-#  Usage:  ansible-playbook playbooks/03_configure_vlans.yml
-# =============================================================
 - name: Configure VLANs and spanning tree on switches
   hosts: switches
   gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
-    - name: Create VLANs
-      cisco.ios.ios_config:
-        lines:
-          - "vlan {{ item.id }}"
-          - "name {{ item.name }}"
-      loop: "{{ vlans }}"
-      loop_control:
-        label: "VLAN {{ item.id }} — {{ item.name }}"
+    - name: Configure VLANs and STP
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          vlan 11
+           name LAN
+          vlan 50
+           name MGMT
+          vlan 1000
+           name NATIVE_UNUSED
+          interface Vlan1
+           no ip address
+           shutdown
+          spanning-tree mode rapid-pvst
+          spanning-tree extend system-id
 
-    - name: Shut down VLAN 1 SVI (security — never use VLAN 1)
-      cisco.ios.ios_config:
-        lines:
-          - no ip address
-          - shutdown
-        parents: interface Vlan1
-
-    - name: Set spanning-tree mode to rapid-pvst
-      cisco.ios.ios_config:
-        lines:
-          - "spanning-tree mode {{ spanning_tree_mode }}"
-          - spanning-tree extend system-id
-
-    - name: Set STP priorities (root/secondary roles per host_vars)
-      cisco.ios.ios_config:
-        lines:
-          - "spanning-tree vlan {{ item.vlan_range }} priority {{ item.priority }}"
-      loop: "{{ stp_priorities | default([]) }}"
-      loop_control:
-        label: "VLAN {{ item.vlan_range }} priority {{ item.priority }}"
+    - name: Configure STP root priorities (sw-2960l-01 only)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          spanning-tree vlan 11 priority 24576
+          spanning-tree vlan 50 priority 28672
+      when: stp_root | default(false) | bool
 
     - name: Apply QoS COS-DSCP map (2960CX only)
-      cisco.ios.ios_config:
-        lines:
-          - "mls qos map cos-dscp {{ qos_cos_dscp_map }}"
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS:      "mls qos map cos-dscp 0 8 16 24 32 46 46 56"
       when: qos_enabled | default(false) | bool
 
-    - name: Save configuration
-      cisco.ios.ios_config:
-        save_when: modified
+    - name: Verify VLANs
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS:      "show vlan brief"
+      register: vlan_verify
+
+    - name: VLAN summary
+      debug:
+        msg: "{{ vlan_verify.stdout_lines }}"

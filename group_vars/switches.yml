@@ -1,29 +1,15 @@
 ---
-# =============================================================
-#  Group vars — ALL switches
-#  Reflects actual VLAN layout from running configs.
-# =============================================================
-
-# Real VLANs in use across the lab
+# Group vars — ALL switches
 vlans:
   - id: 11
     name: LAN
   - id: 50
     name: MGMT
   - id: 1000
-    name: NATIVE_UNUSED    # Black-hole native VLAN on all trunks
+    name: NATIVE_UNUSED
 
-# Management SVI
 mgmt_vlan_id:      50
-mgmt_gateway:      "10.0.50.1"    # Router Gi0/1.50
-
-# Trunk policy (applied to all trunk ports unless overridden in host_vars)
-trunk_allowed_vlans:  "11,50"
-trunk_native_vlan:    1000
-
-# Spanning tree
-spanning_tree_mode:     rapid-pvst
-spanning_tree_extend:   true        # extend system-id
-
-# QoS (2960CX has this, 2960L ignores unknown commands gracefully)
-qos_cos_dscp_map: "0 8 16 24 32 46 46 56"
+mgmt_gateway:      "10.0.50.1"
+trunk_allowed_vlans: "11,50"
+trunk_native_vlan:   1000
+spanning_tree_mode:  rapid-pvst

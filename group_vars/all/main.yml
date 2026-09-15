@@ -25,21 +25,14 @@ lan_prefix:     "255.255.255.0"
 lan_vlan_id:    11
 lan_gateway:    "10.0.11.1"
 
-# NTP — use your router's loopback as internal NTP source
-# or keep public servers
+# NTP
 ntp_servers:
-  - 216.239.35.0    # time.google.com primary
-  - 216.239.35.4    # time.google.com secondary
+  - 216.239.35.0
+  - 216.239.35.4
 
 # DNS
 dns_servers:
   - 8.8.8.8
 
-# Syslog (set to a real collector if you add one)
-syslog_server: "10.0.11.200"
-
 # Backup destination on control node
-backup_dir: "~/vscode/cisco-ansible/backups"
-
-# VTY timeout (minutes seconds) — matches router's current 30 0
-vty_exec_timeout: "30 0"
+backup_dir: "{{ lookup('env', 'HOME') }}/vscode/cisco-ansible/backups"

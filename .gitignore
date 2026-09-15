@@ -1,4 +1,9 @@
+# Never commit these
 backups/
+*.cfg
 ansible.log
 *.retry
-group_vars/all/vault.yml
+
+# Keep directory structure
+!backups/.gitkeep
+!logs/.gitkeep

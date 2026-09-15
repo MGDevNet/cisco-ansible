@@ -1,23 +1,4 @@
 ---
-# =============================================================
-#  Group vars — applied to ALL routers
-# =============================================================
-
-# Example static routes (add your own)
-static_routes:
-  - prefix: "10.0.0.0"
-    mask: "255.0.0.0"
-    next_hop: "172.16.1.254"
-    description: "Internal RFC1918"
-
-# Interfaces to configure on the 1921
-router_interfaces:
-  - name: GigabitEthernet0/0
-    description: "WAN - ISP"
-    ip_address: "dhcp"
-    state: present
-  - name: GigabitEthernet0/1
-    description: "LAN - Core"
-    ip_address: "172.16.1.1"
-    subnet_mask: "255.255.255.0"
-    state: present
+# Group vars — ALL routers
+dns_servers:
+  - 8.8.8.8

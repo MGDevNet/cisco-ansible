@@ -1,44 +1,71 @@
 ---
 # =============================================================
-#  Playbook: Push an arbitrary config snippet to devices
-#  Usage:  ansible-playbook playbooks/07_rolling_update.yml \
-#            -e "target_hosts=switches config_lines='ntp server 1.2.3.4'"
+#  Playbook: Push ad-hoc config change — one device at a time
 #
-#  Processes one device at a time (serial: 1) so failures
-#  stop the roll before hitting all devices.
+#  Usage:
+#    ansible-playbook playbooks/07_rolling_update.yml \
+#      -e "target_hosts=switches" \
+#      -e "change_commands='ntp server 1.2.3.4'"
 # =============================================================
 - name: Rolling config update
   hosts: "{{ target_hosts | default('all') }}"
   gather_facts: false
+  connection: local
   serial: 1
 
-  pre_tasks:
-    - name: Backup before change
-      cisco.ios.ios_command:
-        commands: show running-config
-      register: pre_change_backup
-
-    - name: Save pre-change backup
-      copy:
-        content: "{{ pre_change_backup.stdout[0] }}"
-        dest: "{{ backup_dir }}/{{ inventory_hostname }}/pre_change_{{ ansible_date_time.epoch }}.cfg"
-      delegate_to: localhost
+  vars:
+    backup_dir:    "{{ lookup('env', 'HOME') }}/vscode/cisco-ansible/backups"
+    timestamp:     "{{ now(fmt='%Y-%m-%d_%H-%M-%S') }}"
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
-    - name: Apply configuration lines
-      cisco.ios.ios_config:
-        lines: "{{ config_lines.split('\n') }}"
-        save_when: modified
-      when: config_lines is defined
+    - name: Backup before change
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS:      "show running-config"
+        OUTPUT_FILE:   "{{ backup_dir }}/{{ inventory_hostname }}/pre_change_{{ timestamp }}.cfg"
 
-  post_tasks:
-    - name: Confirm change applied
-      cisco.ios.ios_command:
-        commands: show running-config
-      register: post_change
+    - name: Apply change
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS:      "{{ change_commands }}"
+      when: change_commands is defined
 
-    - name: Save post-change backup
-      copy:
-        content: "{{ post_change.stdout[0] }}"
-        dest: "{{ backup_dir }}/{{ inventory_hostname }}/post_change_{{ ansible_date_time.epoch }}.cfg"
-      delegate_to: localhost
+    - name: Backup after change
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS:      "show running-config"
+        OUTPUT_FILE:   "{{ backup_dir }}/{{ inventory_hostname }}/post_change_{{ timestamp }}.cfg"
+
+    - name: Change summary
+      debug:
+        msg:
+          - "✅ {{ inventory_hostname }} — change applied"
+          - "Pre : {{ backup_dir }}/{{ inventory_hostname }}/pre_change_{{ timestamp }}.cfg"
+          - "Post: {{ backup_dir }}/{{ inventory_hostname }}/post_change_{{ timestamp }}.cfg"

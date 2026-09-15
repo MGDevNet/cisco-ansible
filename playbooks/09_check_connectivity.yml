@@ -1,43 +1,98 @@
 ---
-# =============================================================
-#  Playbook: Connectivity and health checks
-#  Usage:  ansible-playbook playbooks/09_check_connectivity.yml
-# =============================================================
 - name: Health and connectivity checks
   hosts: all
   gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
 
   tasks:
-    - name: Check device is reachable via SSH
-      cisco.ios.ios_command:
-        commands: show version
-      register: version_output
+    - name: Run health checks
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show version
+          show ip interface brief
+          show interfaces status
+          show ntp status
+      register: health_output
 
-    - name: Check interface statuses
-      cisco.ios.ios_command:
-        commands: show interfaces status
-      register: int_status
-
-    - name: Check CDP neighbors
-      cisco.ios.ios_command:
-        commands: show cdp neighbors
-      register: cdp_output
-      ignore_errors: true
-
-    - name: Check NTP sync status
-      cisco.ios.ios_command:
-        commands: show ntp status
-      register: ntp_status
-
-    - name: Check environment (power/fans/temp)
-      cisco.ios.ios_command:
-        commands: show environment all
-      register: env_status
-      ignore_errors: true
-
-    - name: Print health summary
+    - name: Health summary
       debug:
-        msg:
-          - "===== {{ inventory_hostname }} HEALTH CHECK ====="
-          - "{{ version_output.stdout_lines[0][0] | default('N/A') }}"
-          - "NTP: {{ ntp_status.stdout_lines[0][0] | default('N/A') }}"
+        msg: "{{ health_output.stdout_lines }}"
+
+
+- name: Switch-specific checks
+  hosts: switches
+  gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
+
+  tasks:
+    - name: Run switch health checks
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show vlan brief
+          show spanning-tree summary
+          show etherchannel summary
+      register: switch_health
+
+    - name: Switch health summary
+      debug:
+        msg: "{{ switch_health.stdout_lines }}"
+
+
+- name: Router-specific checks
+  hosts: routers
+  gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
+
+  tasks:
+    - name: Run router health checks
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show ip route summary
+          show ip ospf neighbor
+      register: router_health
+
+    - name: Router health summary
+      debug:
+        msg: "{{ router_health.stdout_lines }}"

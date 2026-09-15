@@ -1,21 +1,16 @@
 ---
-# =============================================================
-#  Host vars — router-1921  (R1920  |  CISCO1921/K9)
-#  Management: 10.0.50.1  (Gi0/1.50 — VLAN 50)
-# =============================================================
+# Host vars — router-1921 (R1920 | CISCO1921/K9)
+# Management: 10.0.50.1 (Gi0/1.50 — VLAN 50)
 
 router_loopback:
   ip:   "1.1.1.1"
   mask: "255.255.255.255"
 
-# Static DHCP binding — preserve existing lease
 dhcp_static_client_id: "0200.0000.0001"
 dhcp_static_ip:        "10.0.11.68"
 
-# Static NAT — media server (Jellyfin / similar) on .13
 nat_static_inside_ip:    "10.0.11.13"
 nat_static_inside_port:  8096
 nat_static_outside_port: 8096
 
-# ISP next-hop
 isp_next_hop: "172.16.0.1"

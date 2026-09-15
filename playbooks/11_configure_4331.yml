@@ -1,0 +1,143 @@
+---
+# =============================================================
+#  Playbook: Configure ISR4331 (R4331)
+#  Gi0/0/0 = WAN (DHCP from GL-iNet, NAT outside)
+#  Gi0/0/1 = Link to 1921 (10.0.0.1/30)
+#  Gi0/0/2 = spare
+#  Gi0     = Management (VRF Mgmt-intf, 10.0.50.4)
+# =============================================================
+- name: Configure ISR4331 (R4331)
+  hosts: router-4331
+  gather_facts: false
+  connection: local
+
+  vars:
+    device_user:   "netadmin"
+    device_pass:   "{{ lookup('env', 'DEVICE_PASS') }}"
+    device_secret: "{{ lookup('env', 'DEVICE_SECRET') }}"
+
+  tasks:
+    - name: Remove crypto PKI certificates (cleanup)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS:      "no crypto pki certificate pool"
+
+    - name: Configure loopback and hostname
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          hostname R4331
+          interface Loopback0
+           description OSPF-router-id
+           ip address 4.4.4.4 255.255.255.255
+           no shutdown
+
+    - name: Configure WAN interface (Gi0/0/0)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          interface GigabitEthernet0/0/0
+           description WAN-GL-iNet
+           ip address dhcp
+           ip nat outside
+           no shutdown
+
+    - name: Configure link to 1921 (Gi0/0/1)
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          interface GigabitEthernet0/0/1
+           description Link-to-R1920
+           ip address 10.0.0.1 255.255.255.252
+           ip nat inside
+           no shutdown
+
+    - name: Configure NAT
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          ip access-list standard NAT_ACL
+           permit 10.0.11.0 0.0.0.255
+           permit 10.0.50.0 0.0.0.255
+           permit 10.0.0.0 0.0.0.3
+          ip nat inside source list NAT_ACL interface GigabitEthernet0/0/0 overload
+
+    - name: Configure routing — default route + OSPF
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "config"
+        COMMANDS: |
+          ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/0/0
+          router ospf 1
+           router-id 4.4.4.4
+           network 10.0.0.0 0.0.0.3 area 0
+           network 4.4.4.4 0.0.0.0 area 0
+           default-information originate always
+
+    - name: Verify configuration
+      script: ../scripts/netmiko_run.py
+      args:
+        executable: python3
+      environment:
+        DEVICE_HOST:   "{{ ansible_host }}"
+        DEVICE_USER:   "{{ device_user }}"
+        DEVICE_PASS:   "{{ device_pass }}"
+        DEVICE_SECRET: "{{ device_secret }}"
+        DEVICE_TYPE:   "cisco_ios"
+        MODE:          "show"
+        COMMANDS: |
+          show ip interface brief
+          show ip route
+          show ip ospf neighbor
+      register: verify_result
+
+    - name: Configuration summary
+      debug:
+        msg: "{{ verify_result.stdout_lines }}"

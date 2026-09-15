@@ -1,0 +1,6 @@
+# Python packages required for this project
+# Install with: pip install -r requirements.txt
+ansible
+netmiko
+paramiko
+ansible-pylibssh

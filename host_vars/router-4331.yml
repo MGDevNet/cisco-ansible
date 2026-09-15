@@ -1,0 +1,18 @@
+---
+# Host vars — router-4331 (R4331 | ISR4331/K9)
+# Management: 10.0.50.4 (Gi0 — dedicated OOB mgmt port, VRF Mgmt-intf)
+
+# Loopback — used as OSPF router-id
+loopback_ip:   "4.4.4.4"
+loopback_mask: "255.255.255.255"
+
+# WAN — connected to GL-iNet
+wan_interface: GigabitEthernet0/0/0
+
+# Link to 1921 — /30 point-to-point
+link_to_1921_interface: GigabitEthernet0/0/1
+link_to_1921_ip:        "10.0.0.1"
+link_to_1921_mask:      "255.255.255.252"
+
+# Spare
+spare_interface: GigabitEthernet0/0/2
