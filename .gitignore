@@ -7,3 +7,8 @@ ansible.log
 # Keep directory structure
 !backups/.gitkeep
 !logs/.gitkeep
+
+# Real device passwords and editor leftovers: never publish
+group_vars/all/vault.yml
+*:Zone.Identifier
+__pycache__/
